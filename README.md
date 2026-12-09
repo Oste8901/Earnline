@@ -1,6 +1,6 @@
-# Earnline
+# PayDay
 
-Earnline is a scheduled, on-chain payroll vault. An employer funds a reserve, names the workers and their allocations, and sets a payday. A designated dispatcher releases the payroll when the date arrives, while the employer can withdraw an awaiting payroll before that date.
+PayDay is a scheduled, on-chain payroll vault. An employer funds a reserve, names the workers and their allocations, and sets a payday. A designated dispatcher releases the payroll when the date arrives, while the employer can withdraw an awaiting payroll before that date.
 
 The current milestone is intentionally chain-local and does not depend on a specific DeFi protocol. Deploy it with a yield adapter implementing `IHarvestAdapter`, or omit the adapter to hold the reserve directly. No production yield adapter is included yet.
 
