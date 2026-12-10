@@ -33,7 +33,7 @@ import {
   type WalletBalances,
 } from "./contracts";
 
-type TabId = "schedule" | "payrolls" | "agent" | "admin";
+type TabId = "copilot" | "schedule" | "payrolls" | "agent" | "admin";
 type PayrollFilter = "all" | "awaiting" | "due" | "completed" | "cancelled";
 
 type DraftRow = {
@@ -119,7 +119,7 @@ function formatCountdown(payDaySeconds: number, nowSeconds: number): string {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<TabId>("schedule");
+  const [activeTab, setActiveTab] = useState<TabId>("copilot");
   const [account, setAccount] = useState<Address | null>(null);
   const [statusMessage, setStatusMessage] = useState<{
     tone: "info" | "success" | "error";
@@ -137,7 +137,7 @@ export default function App() {
 
   // Schedule form state
   const [payDay, setPayDay] = useState(() => toDatetimeLocalValue(new Date(Date.now() + 15 * 60_000)));
-  const [inputMode, setInputMode] = useState<"ai" | "builder" | "csv">("ai");
+  const [inputMode, setInputMode] = useState<"builder" | "csv">("builder");
   const [rows, setRows] = useState<DraftRow[]>([makeRow("", "")]);
   const [csv, setCsv] = useState("");
   const [workers, setWorkers] = useState<PreparedWorker[]>([]);
@@ -973,10 +973,17 @@ export default function App() {
         <nav className="tabs" aria-label="Earnline sections">
           <button
             type="button"
+            className={activeTab === "copilot" ? "tab tab-active" : "tab"}
+            onClick={() => setActiveTab("copilot")}
+          >
+            ✦ AI Copilot
+          </button>
+          <button
+            type="button"
             className={activeTab === "schedule" ? "tab tab-active" : "tab"}
             onClick={() => setActiveTab("schedule")}
           >
-            ✦ AI Copilot & Schedule
+            Schedule Payroll
           </button>
           <button
             type="button"
@@ -1001,45 +1008,29 @@ export default function App() {
           </button>
         </nav>
 
-        {activeTab === "schedule" && (
+        {(activeTab === "copilot" || activeTab === "schedule") && (
           <div className="two-col">
-            <section className="card copilot-card">
-              <div className="card-head">
-                <div>
-                  <div className="copilot-title-row">
-                    <h2>✦ AI Payroll Copilot</h2>
-                    <span className="pill pill-ok">Plain English → On-Chain Draft</span>
+            {activeTab === "copilot" ? (
+              <section className="card copilot-card">
+                <div className="card-head">
+                  <div>
+                    <div className="copilot-title-row">
+                      <h2>✦ AI Payroll Copilot</h2>
+                      <span className="pill pill-ok">Plain English → On-Chain Draft</span>
+                    </div>
+                    <p className="muted">
+                      Draft or edit payrolls naturally in chat. Your wallet always reviews and signs before anything goes on-chain.
+                    </p>
                   </div>
-                  <p className="muted">
-                    Draft or edit payrolls naturally in chat, or switch to Row Builder / CSV anytime. Your wallet always signs.
-                  </p>
-                </div>
-                <div className="segmented">
                   <button
                     type="button"
-                    className={inputMode === "ai" ? "seg seg-active" : "seg"}
-                    onClick={() => setInputMode("ai")}
+                    className="btn-secondary"
+                    onClick={() => setActiveTab("schedule")}
                   >
-                    ✦ AI Chat
-                  </button>
-                  <button
-                    type="button"
-                    className={inputMode === "builder" ? "seg seg-active" : "seg"}
-                    onClick={() => setInputMode("builder")}
-                  >
-                    Rows
-                  </button>
-                  <button
-                    type="button"
-                    className={inputMode === "csv" ? "seg seg-active" : "seg"}
-                    onClick={() => setInputMode("csv")}
-                  >
-                    CSV
+                    Open Manual Editor →
                   </button>
                 </div>
-              </div>
 
-              {inputMode === "ai" ? (
                 <div className="chat-shell">
                   <div className="chat-trust">
                     <span>AI drafts & edits</span>
@@ -1131,151 +1122,174 @@ export default function App() {
                     </button>
                   </form>
                 </div>
-              ) : (
-                <>
-                  <div className="field">
-                    <label htmlFor="payday-input">Payday (local time)</label>
-                    <div className="payday-row">
-                      <input
-                        id="payday-input"
-                        type="datetime-local"
-                        value={payDay}
-                        onChange={(e) => {
-                          setPayDay(e.target.value);
-                          setAiReview(null);
-                        }}
-                      />
-                      <div className="presets">
-                        {[
-                          { label: "+5m", ms: 5 * 60_000 },
-                          { label: "+1h", ms: 3_600_000 },
-                          { label: "+1d", ms: 86_400_000 },
-                          { label: "+7d", ms: 7 * 86_400_000 },
-                        ].map((preset) => (
-                          <button
-                            key={preset.label}
-                            type="button"
-                            className="btn-chip"
-                            onClick={() => {
-                              setPayDay(toDatetimeLocalValue(new Date(Date.now() + preset.ms)));
-                              setAiReview(null);
-                            }}
-                          >
-                            {preset.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    {vault && (
-                      <span className="hint">
-                        Day bucket usage: {formatToken(dayAlreadyScheduled, activeDecimals)} /{" "}
-                        {formatToken(vault.dailyPayrollLimit, activeDecimals)} {tokenSymbol}
-                      </span>
-                    )}
+              </section>
+            ) : (
+              <section className="card">
+                <div className="card-head">
+                  <div>
+                    <h2>Configure Payday & Recipients</h2>
+                    <p className="muted">Enter workers manually or import a CSV with ENS or 0x addresses.</p>
                   </div>
+                  <div className="segmented">
+                    <button
+                      type="button"
+                      className={inputMode === "builder" ? "seg seg-active" : "seg"}
+                      onClick={() => setInputMode("builder")}
+                    >
+                      Row Builder
+                    </button>
+                    <button
+                      type="button"
+                      className={inputMode === "csv" ? "seg seg-active" : "seg"}
+                      onClick={() => setInputMode("csv")}
+                    >
+                      CSV Import
+                    </button>
+                  </div>
+                </div>
 
-                  {inputMode === "builder" ? (
-                    <div className="builder">
-                      <div className="builder-head">
-                        <span>Wallet or ENS</span>
-                        <span>Amount ({tokenSymbol})</span>
-                        <span />
-                      </div>
-                      {rows.map((row) => (
-                        <div className="builder-row" key={row.id}>
-                          <input
-                            placeholder="0x… or name.eth"
-                            value={row.wallet}
-                            onChange={(e) => {
-                              const value = e.target.value;
-                              setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, wallet: value } : r)));
-                              setAiReview(null);
-                            }}
-                          />
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            placeholder="250.00"
-                            value={row.amount}
-                            onChange={(e) => {
-                              const value = e.target.value;
-                              setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, amount: value } : r)));
-                              setAiReview(null);
-                            }}
-                          />
-                          <button
-                            type="button"
-                            className="btn-icon"
-                            aria-label="Remove row"
-                            disabled={rows.length === 1}
-                            onClick={() => setRows((prev) => prev.filter((r) => r.id !== row.id))}
-                          >
-                            ×
-                          </button>
-                        </div>
+                <div className="field">
+                  <label htmlFor="payday-input">Payday (local time)</label>
+                  <div className="payday-row">
+                    <input
+                      id="payday-input"
+                      type="datetime-local"
+                      value={payDay}
+                      onChange={(e) => {
+                        setPayDay(e.target.value);
+                        setAiReview(null);
+                      }}
+                    />
+                    <div className="presets">
+                      {[
+                        { label: "+5m", ms: 5 * 60_000 },
+                        { label: "+1h", ms: 3_600_000 },
+                        { label: "+1d", ms: 86_400_000 },
+                        { label: "+7d", ms: 7 * 86_400_000 },
+                      ].map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          className="btn-chip"
+                          onClick={() => {
+                            setPayDay(toDatetimeLocalValue(new Date(Date.now() + preset.ms)));
+                            setAiReview(null);
+                          }}
+                        >
+                          {preset.label}
+                        </button>
                       ))}
+                    </div>
+                  </div>
+                  {vault && (
+                    <span className="hint">
+                      Day bucket usage: {formatToken(dayAlreadyScheduled, activeDecimals)} /{" "}
+                      {formatToken(vault.dailyPayrollLimit, activeDecimals)} {tokenSymbol}
+                    </span>
+                  )}
+                </div>
+
+                {inputMode === "builder" ? (
+                  <div className="builder">
+                    <div className="builder-head">
+                      <span>Wallet or ENS</span>
+                      <span>Amount ({tokenSymbol})</span>
+                      <span />
+                    </div>
+                    {rows.map((row) => (
+                      <div className="builder-row" key={row.id}>
+                        <input
+                          placeholder="0x… or name.eth"
+                          value={row.wallet}
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, wallet: value } : r)));
+                            setAiReview(null);
+                          }}
+                        />
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="250.00"
+                          value={row.amount}
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, amount: value } : r)));
+                            setAiReview(null);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="btn-icon"
+                          aria-label="Remove row"
+                          disabled={rows.length === 1}
+                          onClick={() => setRows((prev) => prev.filter((r) => r.id !== row.id))}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                    <div className="row-actions">
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        disabled={rows.length >= 64}
+                        onClick={() => setRows((prev) => [...prev, makeRow("", "")])}
+                      >
+                        + Add Recipient
+                      </button>
+                      <label className="btn-secondary file-btn">
+                        Upload .csv
+                        <input type="file" accept=".csv,text/csv" onChange={handleCsvFileUpload} hidden />
+                      </label>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="field">
+                    <div className="row-between">
+                      <label htmlFor="csv-input">Recipient CSV (wallet,amount)</label>
                       <div className="row-actions">
                         <button
                           type="button"
-                          className="btn-secondary"
-                          disabled={rows.length >= 64}
-                          onClick={() => setRows((prev) => [...prev, makeRow("", "")])}
+                          className="btn-chip"
+                          onClick={() =>
+                            setCsv(
+                              "wallet,amount\n0x0000000000000000000000000000000000000001,150\n0x0000000000000000000000000000000000000002,250",
+                            )
+                          }
                         >
-                          + Add Recipient
+                          Load sample
                         </button>
-                        <label className="btn-secondary file-btn">
+                        <label className="btn-chip file-btn">
                           Upload .csv
                           <input type="file" accept=".csv,text/csv" onChange={handleCsvFileUpload} hidden />
                         </label>
                       </div>
                     </div>
-                  ) : (
-                    <div className="field">
-                      <div className="row-between">
-                        <label htmlFor="csv-input">Recipient CSV (wallet,amount)</label>
-                        <div className="row-actions">
-                          <button
-                            type="button"
-                            className="btn-chip"
-                            onClick={() =>
-                              setCsv(
-                                "wallet,amount\n0x0000000000000000000000000000000000000001,150\n0x0000000000000000000000000000000000000002,250",
-                              )
-                            }
-                          >
-                            Load sample
-                          </button>
-                          <label className="btn-chip file-btn">
-                            Upload .csv
-                            <input type="file" accept=".csv,text/csv" onChange={handleCsvFileUpload} hidden />
-                          </label>
-                        </div>
-                      </div>
-                      <textarea
-                        id="csv-input"
-                        value={csv}
-                        onChange={(e) => {
-                          setCsv(e.target.value);
-                          setAiReview(null);
-                        }}
-                        placeholder={"wallet,amount\nvitalik.eth,500\n0x0000000000000000000000000000000000000001,300"}
-                      />
-                    </div>
-                  )}
-
-                  <div className="card-footer">
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      disabled={working}
-                      onClick={() => void prepareRecipients()}
-                    >
-                      {working ? "Validating…" : "Validate & Prepare Recipients"}
-                    </button>
+                    <textarea
+                      id="csv-input"
+                      value={csv}
+                      onChange={(e) => {
+                        setCsv(e.target.value);
+                        setAiReview(null);
+                      }}
+                      placeholder={"wallet,amount\nvitalik.eth,500\n0x0000000000000000000000000000000000000001,300"}
+                    />
                   </div>
-                </>
-              )}
-            </section>
+                )}
+
+                <div className="card-footer">
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={working}
+                    onClick={() => void prepareRecipients()}
+                  >
+                    {working ? "Validating…" : "Validate & Prepare Recipients"}
+                  </button>
+                </div>
+              </section>
+            )}
 
             <section className="card">
               <div className="card-head">
