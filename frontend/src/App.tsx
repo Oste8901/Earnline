@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
   formatEther,
   formatUnits,
@@ -144,16 +144,14 @@ export default function App() {
   const [dayAlreadyScheduled, setDayAlreadyScheduled] = useState<bigint>(0n);
 
   // AI Payroll Copilot chat state
-  const [chatMessages, setChatMessages] = useState<ChatEntry[]>([
-    {
-      id: "welcome",
-      role: "assistant",
-      content:
-        "Tell me who to pay, how much in tUSD8, and when payday should be. You can also ask me to edit the draft in plain English (e.g. bonuses, splits, or rescheduling). I'll prepare everything — your wallet always signs.",
-    },
-  ]);
+  const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [chatSending, setChatSending] = useState(false);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chatMessages, chatSending]);
 
   // Agent & AI state
   const [agentOnline, setAgentOnline] = useState(false);
@@ -1011,34 +1009,27 @@ export default function App() {
         </nav>
 
         {activeTab === "copilot" && (
-          <section className="card copilot-card copilot-page">
-            <div className="card-head">
-              <div>
-                <div className="copilot-title-row">
-                  <h2>✦ AI Payroll Copilot</h2>
-                  <span className="pill pill-ok">Plain English → On-Chain Payroll</span>
+          <section className="chatgpt-page">
+            <div className="chatgpt-header">
+              <div className="copilot-title-row">
+                <span className="ai-avatar">✦</span>
+                <div>
+                  <strong>Earnline Copilot</strong>
+                  <span className="chatgpt-sub">
+                    {aiConfigured ? aiStatus : "AI assistant offline"}
+                  </span>
                 </div>
-                <p className="muted">
-                  Describe who to pay, amounts, bonuses, or rescheduling in plain English. Your wallet always signs before anything goes on-chain.
-                </p>
               </div>
               <div className="row-actions">
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => {
-                    setChatMessages([
-                      {
-                        id: "welcome",
-                        role: "assistant",
-                        content:
-                          "Tell me who to pay, how much in tUSD8, and when payday should be. You can also ask me to edit the draft in plain English (e.g. bonuses, splits, or rescheduling). I'll prepare everything — your wallet always signs.",
-                      },
-                    ]);
-                  }}
-                >
-                  New Chat
-                </button>
+                {chatMessages.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setChatMessages([])}
+                  >
+                    + New chat
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn-secondary"
@@ -1049,44 +1040,87 @@ export default function App() {
               </div>
             </div>
 
-            <div className="chat-trust">
-              <span>AI drafts & edits</span>
-              <span>→</span>
-              <span>Employer signs in wallet</span>
-              <span>→</span>
-              <span>Agent dispatches on payday</span>
-            </div>
-
-            <div className="chat-thread chat-thread-full" aria-live="polite">
-              {chatMessages.map((msg) => (
-                <div key={msg.id} className={`chat-bubble chat-${msg.role}`}>
-                  <div className="chat-bubble-head">
-                    <strong>{msg.role === "user" ? "You" : "Earnline Copilot"}</strong>
-                    {msg.model && <span className="chat-model">{msg.model}</span>}
+            <div className="chatgpt-body" aria-live="polite">
+              {chatMessages.length === 0 ? (
+                <div className="chatgpt-empty">
+                  <div className="chatgpt-logo">✦</div>
+                  <h1>How can I help with payroll today?</h1>
+                  <p className="muted">
+                    Describe recipients, amounts, bonuses, or paydays in plain English. I resolve ENS names, check vault limits, and prepare the transaction for your wallet.
+                  </p>
+                  <div className="example-grid">
+                    {[
+                      {
+                        title: "Pay team with ENS",
+                        desc: "Pay vitalik.eth 500 tUSD8 and nick.eth 750 tUSD8 tomorrow at 9am UTC",
+                        prompt: "Pay vitalik.eth 500 tUSD8 and nick.eth 750 tUSD8 tomorrow at 9am UTC",
+                      },
+                      {
+                        title: "Split a bonus pool",
+                        desc: "Split 2,000 tUSD8 equally between vitalik.eth and nick.eth in 1 hour",
+                        prompt: "Split 2000 tUSD8 equally between vitalik.eth and nick.eth in 1 hour",
+                      },
+                      {
+                        title: "Quick testnet payout",
+                        desc: "Schedule a 10 tUSD8 test payout to vitalik.eth in 15 minutes",
+                        prompt: "Schedule a 10 tUSD8 test payout to vitalik.eth in 15 minutes",
+                      },
+                      {
+                        title: "Adjust an existing draft",
+                        desc: "Give everyone a 10% bonus and move payday to next Friday at 5pm UTC",
+                        prompt: "Give everyone on the current payroll a 10% bonus and move payday to next Friday at 5pm UTC",
+                      },
+                    ].map((ex, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        className="example-card"
+                        disabled={!aiConfigured || chatSending}
+                        onClick={() => void sendChatPrompt(ex.prompt)}
+                      >
+                        <strong>{ex.title}</strong>
+                        <span>{ex.desc}</span>
+                      </button>
+                    ))}
                   </div>
-                  <p>{msg.content}</p>
-                  {msg.changesSummary && msg.changesSummary.length > 0 && (
-                    <div className="chat-chips">
-                      {msg.changesSummary.map((item, idx) => (
-                        <span key={idx} className="change-chip">
-                          ✓ {item}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {msg.warnings && msg.warnings.length > 0 && (
-                    <div className="chat-warnings">
-                      {msg.warnings.map((w, idx) => (
-                        <div key={idx}>! {w}</div>
-                      ))}
-                    </div>
-                  )}
                 </div>
-              ))}
-              {chatSending && (
-                <div className="chat-bubble chat-assistant">
-                  <strong>Earnline Copilot</strong>
-                  <p className="muted">Drafting payroll & validating addresses…</p>
+              ) : (
+                <div className="chatgpt-messages">
+                  {chatMessages.map((msg) => (
+                    <div key={msg.id} className={`gpt-row gpt-row-${msg.role}`}>
+                      {msg.role === "assistant" && <div className="ai-avatar sm">✦</div>}
+                      <div className={`gpt-msg gpt-msg-${msg.role}`}>
+                        <p>{msg.content}</p>
+                        {msg.changesSummary && msg.changesSummary.length > 0 && (
+                          <div className="chat-chips">
+                            {msg.changesSummary.map((item, idx) => (
+                              <span key={idx} className="change-chip">
+                                ✓ {item}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {msg.warnings && msg.warnings.length > 0 && (
+                          <div className="chat-warnings">
+                            {msg.warnings.map((w, idx) => (
+                              <div key={idx}>! {w}</div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                  {chatSending && (
+                    <div className="gpt-row gpt-row-assistant">
+                      <div className="ai-avatar sm">✦</div>
+                      <div className="gpt-msg gpt-msg-assistant">
+                        <div className="typing-dots" aria-label="Thinking">
+                          <span /><span /><span />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  <div ref={chatEndRef} />
                 </div>
               )}
             </div>
@@ -1126,53 +1160,44 @@ export default function App() {
               </div>
             )}
 
-            <div className="prompt-starters">
-              {[
-                "Pay 0x0000000000000000000000000000000000000001 500 tUSD8 and 0x0000000000000000000000000000000000000002 750 tUSD8 in 15 minutes",
-                "Give everyone a 10% bonus and move payday to tomorrow at 9am UTC",
-                "Split 2000 tUSD8 equally across 0x0000000000000000000000000000000000000001 and 0x0000000000000000000000000000000000000002 in 1 hour",
-              ].map((starter, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  className="starter-chip"
-                  disabled={!aiConfigured || chatSending}
-                  onClick={() => void sendChatPrompt(starter)}
-                >
-                  {idx === 0
-                    ? "Try: Pay 2 workers (500 & 750 tUSD8) in 15m"
-                    : idx === 1
-                      ? "Edit: +10% bonus & move to tomorrow 9am"
-                      : "Try: Split 2,000 tUSD8 equally in 1h"}
-                </button>
-              ))}
-            </div>
-
-            <form
-              className="chat-composer"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void sendChatPrompt();
-              }}
-            >
-              <input
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                placeholder={
-                  aiConfigured
-                    ? 'e.g. "Pay vitalik.eth 500 and 0x... 800 next Friday at 5pm"'
-                    : "Configure AI_API_KEY to chat with Copilot"
-                }
-                disabled={!aiConfigured || chatSending}
-              />
-              <button
-                type="submit"
-                className="btn-primary"
-                disabled={!aiConfigured || chatSending || !chatInput.trim()}
+            <div className="chatgpt-footer">
+              <form
+                className="chatgpt-composer"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void sendChatPrompt();
+                }}
               >
-                {chatSending ? "Drafting…" : "Send"}
-              </button>
-            </form>
+                <textarea
+                  rows={1}
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      void sendChatPrompt();
+                    }
+                  }}
+                  placeholder={
+                    aiConfigured
+                      ? "Message Earnline Copilot… (e.g. Pay vitalik.eth 500 tUSD8 tomorrow at 9am)"
+                      : "Configure AI_API_KEY to chat with Copilot"
+                  }
+                  disabled={!aiConfigured || chatSending}
+                />
+                <button
+                  type="submit"
+                  className="send-circle"
+                  aria-label="Send message"
+                  disabled={!aiConfigured || chatSending || !chatInput.trim()}
+                >
+                  ↑
+                </button>
+              </form>
+              <p className="chatgpt-disclaimer">
+                AI drafts &amp; validates payrolls · Your wallet always signs · QDay agent dispatches automatically on payday
+              </p>
+            </div>
           </section>
         )}
 
