@@ -4,6 +4,7 @@ import { parseRecipientsCsv, resolveRecipientRows } from "./recipients.js";
 import { PayrollCron } from "./payroll-cron.js";
 import { createQdayDispatcher } from "./qday-dispatcher.js";
 import { AiReviewError, reviewPayrollWithAi } from "./ai-payroll-review.js";
+import { chatDraftPayrollWithAi, type ChatMessage, type DraftWorkerInput } from "./ai-payroll-chat.js";
 
 type ExecutionEvidence = {
   network?: string;
@@ -89,7 +90,7 @@ app.get("/ai/status", (_request, response) => {
   response.json({
     configured: Boolean(process.env.AI_API_KEY?.trim()),
     model: process.env.AI_MODEL ?? "gpt-4o-mini",
-    capabilities: ["advisory-payroll-review"],
+    capabilities: ["advisory-payroll-review", "natural-language-payroll-drafting"],
     canSignTransactions: false,
   });
 });
@@ -159,6 +160,27 @@ app.post("/ai/payroll-review", async (request, response) => {
     const statusCode = error instanceof AiReviewError ? error.statusCode : 502;
     response.status(statusCode).json({
       error: error instanceof Error ? error.message : "AI payroll review failed",
+    });
+  }
+});
+
+app.post("/ai/payroll-chat", async (request, response) => {
+  try {
+    const body = request.body as {
+      messages?: ChatMessage[];
+      currentDraft?: { payDayIso?: string | null; workers?: DraftWorkerInput[] };
+      nowIso?: string;
+    };
+    const result = await chatDraftPayrollWithAi(process.env, {
+      messages: body?.messages ?? [],
+      currentDraft: body?.currentDraft,
+      nowIso: body?.nowIso,
+    });
+    response.json(result);
+  } catch (error) {
+    const statusCode = error instanceof AiReviewError ? error.statusCode : 502;
+    response.status(statusCode).json({
+      error: error instanceof Error ? error.message : "AI payroll chat failed",
     });
   }
 });

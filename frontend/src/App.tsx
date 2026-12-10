@@ -40,17 +40,54 @@ type DraftRow = {
   id: string;
   wallet: string;
   amount: string;
+  label?: string;
 };
 
 type PreparedWorker = {
   wallet: Address;
   amount: string;
+  label?: string;
+};
+
+type ChatEntry = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  changesSummary?: string[];
+  warnings?: string[];
+  model?: string;
+};
+
+type PayrollChatResponse = {
+  model: string;
+  reply: string;
+  payDayIso: string | null;
+  payDaySeconds: number | null;
+  workers: {
+    inputWallet: string;
+    wallet: string | null;
+    amountHuman: string;
+    amountBaseUnits: string | null;
+    label?: string;
+    error?: string;
+  }[];
+  totalHuman: string;
+  totalBaseUnits: string;
+  changesSummary: string[];
+  warnings: string[];
+  readyToSchedule: boolean;
+  canSignTransactions: false;
 };
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
-function makeRow(wallet = "", amount = ""): DraftRow {
-  return { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, wallet, amount };
+function makeRow(wallet = "", amount = "", label?: string): DraftRow {
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    wallet,
+    amount,
+    ...(label ? { label } : {}),
+  };
 }
 
 function toDatetimeLocalValue(date: Date): string {
@@ -100,11 +137,23 @@ export default function App() {
 
   // Schedule form state
   const [payDay, setPayDay] = useState(() => toDatetimeLocalValue(new Date(Date.now() + 15 * 60_000)));
-  const [inputMode, setInputMode] = useState<"builder" | "csv">("builder");
+  const [inputMode, setInputMode] = useState<"ai" | "builder" | "csv">("ai");
   const [rows, setRows] = useState<DraftRow[]>([makeRow("", "")]);
   const [csv, setCsv] = useState("");
   const [workers, setWorkers] = useState<PreparedWorker[]>([]);
   const [dayAlreadyScheduled, setDayAlreadyScheduled] = useState<bigint>(0n);
+
+  // AI Payroll Copilot chat state
+  const [chatMessages, setChatMessages] = useState<ChatEntry[]>([
+    {
+      id: "welcome",
+      role: "assistant",
+      content:
+        "Tell me who to pay, how much in tUSD8, and when payday should be. You can also ask me to edit the draft in plain English (e.g. bonuses, splits, or rescheduling). I'll prepare everything — your wallet always signs.",
+    },
+  ]);
+  const [chatInput, setChatInput] = useState("");
+  const [chatSending, setChatSending] = useState(false);
 
   // Agent & AI state
   const [agentOnline, setAgentOnline] = useState(false);
@@ -454,6 +503,123 @@ export default function App() {
     };
     reader.readAsText(file);
     event.target.value = "";
+  }
+
+  async function sendChatPrompt(overrideText?: string) {
+    const text = (overrideText ?? chatInput).trim();
+    if (!text || chatSending) return;
+
+    const userEntry: ChatEntry = {
+      id: `u-${Date.now()}`,
+      role: "user",
+      content: text,
+    };
+    const nextHistory = [...chatMessages, userEntry];
+    setChatMessages(nextHistory);
+    if (!overrideText) setChatInput("");
+    setChatSending(true);
+
+    try {
+      const payDayMs = new Date(payDay).getTime();
+      const currentDraftWorkers =
+        workers.length > 0
+          ? workers.map((w) => ({
+              wallet: w.wallet,
+              amount: formatUnits(BigInt(w.amount), activeDecimals),
+              ...(w.label ? { label: w.label } : {}),
+            }))
+          : rows
+              .filter((r) => r.wallet.trim() || r.amount.trim())
+              .map((r) => ({
+                wallet: r.wallet.trim(),
+                amount: r.amount.trim(),
+                ...(r.label ? { label: r.label } : {}),
+              }));
+
+      const apiMessages = nextHistory
+        .filter((m) => m.id !== "welcome")
+        .map((m) => ({ role: m.role, content: m.content }));
+
+      const response = await fetch(`${apiBase}/ai/payroll-chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: apiMessages,
+          currentDraft: {
+            payDayIso: Number.isFinite(payDayMs) ? new Date(payDayMs).toISOString() : null,
+            workers: currentDraftWorkers,
+          },
+          nowIso: new Date().toISOString(),
+        }),
+      });
+
+      const data = (await response.json()) as PayrollChatResponse | { error: string };
+      if (!response.ok || "error" in data) {
+        throw new Error("error" in data ? data.error : "AI Copilot request failed");
+      }
+
+      if (data.payDayIso && Number.isFinite(Date.parse(data.payDayIso))) {
+        setPayDay(toDatetimeLocalValue(new Date(data.payDayIso)));
+      }
+
+      if (data.workers.length > 0) {
+        setRows(
+          data.workers.map((w) => makeRow(w.wallet ?? w.inputWallet, w.amountHuman, w.label)),
+        );
+        const validPrepared: PreparedWorker[] = data.workers
+          .filter((w): w is typeof w & { wallet: string; amountBaseUnits: string } =>
+            Boolean(w.wallet && w.amountBaseUnits && !w.error),
+          )
+          .map((w) => ({
+            wallet: getAddress(w.wallet),
+            amount: w.amountBaseUnits,
+            ...(w.label ? { label: w.label } : {}),
+          }));
+        setWorkers(validPrepared);
+      } else {
+        setRows([makeRow("", "")]);
+        setWorkers([]);
+      }
+      setAiReview(null);
+
+      const workerWarnings = data.workers
+        .filter((w) => w.error)
+        .map((w) => `${w.label || w.inputWallet || "Recipient"}: ${w.error}`);
+      const allWarnings = [...new Set([...data.warnings, ...workerWarnings])];
+
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: "assistant",
+          content: data.reply,
+          changesSummary: data.changesSummary,
+          warnings: allWarnings,
+          model: data.model,
+        },
+      ]);
+
+      setStatusMessage({
+        tone: data.readyToSchedule ? "success" : "info",
+        text: data.readyToSchedule
+          ? `AI drafted ${data.workers.length} recipient(s) (${data.totalHuman} ${tokenSymbol}) — review & sign in your wallet`
+          : "AI updated your draft — check the warnings before signing",
+      });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "AI Copilot failed";
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: `e-${Date.now()}`,
+          role: "assistant",
+          content: `Could not update draft: ${msg}`,
+          warnings: [msg],
+        },
+      ]);
+      setStatusMessage({ tone: "error", text: msg });
+    } finally {
+      setChatSending(false);
+    }
   }
 
   async function reviewPayroll() {
@@ -810,7 +976,7 @@ export default function App() {
             className={activeTab === "schedule" ? "tab tab-active" : "tab"}
             onClick={() => setActiveTab("schedule")}
           >
-            Schedule Payroll
+            ✦ AI Copilot & Schedule
           </button>
           <button
             type="button"
@@ -837,172 +1003,287 @@ export default function App() {
 
         {activeTab === "schedule" && (
           <div className="two-col">
-            <section className="card">
+            <section className="card copilot-card">
               <div className="card-head">
                 <div>
-                  <h2>1. Configure Payday & Recipients</h2>
-                  <p className="muted">Enter workers interactively or import a CSV with ENS or 0x addresses.</p>
+                  <div className="copilot-title-row">
+                    <h2>✦ AI Payroll Copilot</h2>
+                    <span className="pill pill-ok">Plain English → On-Chain Draft</span>
+                  </div>
+                  <p className="muted">
+                    Draft or edit payrolls naturally in chat, or switch to Row Builder / CSV anytime. Your wallet always signs.
+                  </p>
                 </div>
                 <div className="segmented">
+                  <button
+                    type="button"
+                    className={inputMode === "ai" ? "seg seg-active" : "seg"}
+                    onClick={() => setInputMode("ai")}
+                  >
+                    ✦ AI Chat
+                  </button>
                   <button
                     type="button"
                     className={inputMode === "builder" ? "seg seg-active" : "seg"}
                     onClick={() => setInputMode("builder")}
                   >
-                    Row Builder
+                    Rows
                   </button>
                   <button
                     type="button"
                     className={inputMode === "csv" ? "seg seg-active" : "seg"}
                     onClick={() => setInputMode("csv")}
                   >
-                    CSV Import
+                    CSV
                   </button>
                 </div>
               </div>
 
-              <div className="field">
-                <label htmlFor="payday-input">Payday (local time)</label>
-                <div className="payday-row">
-                  <input
-                    id="payday-input"
-                    type="datetime-local"
-                    value={payDay}
-                    onChange={(e) => {
-                      setPayDay(e.target.value);
-                      setAiReview(null);
-                    }}
-                  />
-                  <div className="presets">
+              {inputMode === "ai" ? (
+                <div className="chat-shell">
+                  <div className="chat-trust">
+                    <span>AI drafts & edits</span>
+                    <span>→</span>
+                    <span>Employer signs in wallet</span>
+                    <span>→</span>
+                    <span>Agent dispatches on payday</span>
+                  </div>
+
+                  <div className="chat-thread" aria-live="polite">
+                    {chatMessages.map((msg) => (
+                      <div key={msg.id} className={`chat-bubble chat-${msg.role}`}>
+                        <div className="chat-bubble-head">
+                          <strong>{msg.role === "user" ? "You" : "Earnline Copilot"}</strong>
+                          {msg.model && <span className="chat-model">{msg.model}</span>}
+                        </div>
+                        <p>{msg.content}</p>
+                        {msg.changesSummary && msg.changesSummary.length > 0 && (
+                          <div className="chat-chips">
+                            {msg.changesSummary.map((item, idx) => (
+                              <span key={idx} className="change-chip">
+                                ✓ {item}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {msg.warnings && msg.warnings.length > 0 && (
+                          <div className="chat-warnings">
+                            {msg.warnings.map((w, idx) => (
+                              <div key={idx}>! {w}</div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                    {chatSending && (
+                      <div className="chat-bubble chat-assistant">
+                        <strong>Earnline Copilot</strong>
+                        <p className="muted">Drafting payroll & validating addresses…</p>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="prompt-starters">
                     {[
-                      { label: "+5m", ms: 5 * 60_000 },
-                      { label: "+1h", ms: 3_600_000 },
-                      { label: "+1d", ms: 86_400_000 },
-                      { label: "+7d", ms: 7 * 86_400_000 },
-                    ].map((preset) => (
+                      "Pay 0x0000000000000000000000000000000000000001 500 tUSD8 and 0x0000000000000000000000000000000000000002 750 tUSD8 in 15 minutes",
+                      "Give everyone a 10% bonus and move payday to tomorrow at 9am UTC",
+                      "Split 2000 tUSD8 equally across 0x0000000000000000000000000000000000000001 and 0x0000000000000000000000000000000000000002 in 1 hour",
+                    ].map((starter, idx) => (
                       <button
-                        key={preset.label}
+                        key={idx}
                         type="button"
-                        className="btn-chip"
-                        onClick={() => {
-                          setPayDay(toDatetimeLocalValue(new Date(Date.now() + preset.ms)));
-                          setAiReview(null);
-                        }}
+                        className="starter-chip"
+                        disabled={!aiConfigured || chatSending}
+                        onClick={() => void sendChatPrompt(starter)}
                       >
-                        {preset.label}
+                        {idx === 0
+                          ? "Try: Pay 2 workers (500 & 750 tUSD8) in 15m"
+                          : idx === 1
+                            ? "Edit: +10% bonus & move to tomorrow 9am"
+                            : "Try: Split 2,000 tUSD8 equally in 1h"}
                       </button>
                     ))}
                   </div>
-                </div>
-                {vault && (
-                  <span className="hint">
-                    Day bucket usage: {formatToken(dayAlreadyScheduled, activeDecimals)} /{" "}
-                    {formatToken(vault.dailyPayrollLimit, activeDecimals)} {tokenSymbol}
-                  </span>
-                )}
-              </div>
 
-              {inputMode === "builder" ? (
-                <div className="builder">
-                  <div className="builder-head">
-                    <span>Wallet or ENS</span>
-                    <span>Amount ({tokenSymbol})</span>
-                    <span />
-                  </div>
-                  {rows.map((row) => (
-                    <div className="builder-row" key={row.id}>
-                      <input
-                        placeholder="0x… or name.eth"
-                        value={row.wallet}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, wallet: value } : r)));
-                          setAiReview(null);
-                        }}
-                      />
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="250.00"
-                        value={row.amount}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, amount: value } : r)));
-                          setAiReview(null);
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="btn-icon"
-                        aria-label="Remove row"
-                        disabled={rows.length === 1}
-                        onClick={() => setRows((prev) => prev.filter((r) => r.id !== row.id))}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-                  <div className="row-actions">
+                  <form
+                    className="chat-composer"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void sendChatPrompt();
+                    }}
+                  >
+                    <input
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      placeholder={
+                        aiConfigured
+                          ? 'e.g. "Pay vitalik.eth 500 and 0x... 800 next Friday at 5pm"'
+                          : "Configure AI_API_KEY to chat with Copilot"
+                      }
+                      disabled={!aiConfigured || chatSending}
+                    />
                     <button
-                      type="button"
-                      className="btn-secondary"
-                      disabled={rows.length >= 64}
-                      onClick={() => setRows((prev) => [...prev, makeRow("", "")])}
+                      type="submit"
+                      className="btn-primary"
+                      disabled={!aiConfigured || chatSending || !chatInput.trim()}
                     >
-                      + Add Recipient
+                      {chatSending ? "Drafting…" : "Send"}
                     </button>
-                    <label className="btn-secondary file-btn">
-                      Upload .csv
-                      <input type="file" accept=".csv,text/csv" onChange={handleCsvFileUpload} hidden />
-                    </label>
-                  </div>
+                  </form>
                 </div>
               ) : (
-                <div className="field">
-                  <div className="row-between">
-                    <label htmlFor="csv-input">Recipient CSV (wallet,amount)</label>
-                    <div className="row-actions">
-                      <button
-                        type="button"
-                        className="btn-chip"
-                        onClick={() =>
-                          setCsv(
-                            "wallet,amount\n0x0000000000000000000000000000000000000001,150\n0x0000000000000000000000000000000000000002,250",
-                          )
-                        }
-                      >
-                        Load sample
-                      </button>
-                      <label className="btn-chip file-btn">
-                        Upload .csv
-                        <input type="file" accept=".csv,text/csv" onChange={handleCsvFileUpload} hidden />
-                      </label>
+                <>
+                  <div className="field">
+                    <label htmlFor="payday-input">Payday (local time)</label>
+                    <div className="payday-row">
+                      <input
+                        id="payday-input"
+                        type="datetime-local"
+                        value={payDay}
+                        onChange={(e) => {
+                          setPayDay(e.target.value);
+                          setAiReview(null);
+                        }}
+                      />
+                      <div className="presets">
+                        {[
+                          { label: "+5m", ms: 5 * 60_000 },
+                          { label: "+1h", ms: 3_600_000 },
+                          { label: "+1d", ms: 86_400_000 },
+                          { label: "+7d", ms: 7 * 86_400_000 },
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            className="btn-chip"
+                            onClick={() => {
+                              setPayDay(toDatetimeLocalValue(new Date(Date.now() + preset.ms)));
+                              setAiReview(null);
+                            }}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
+                    {vault && (
+                      <span className="hint">
+                        Day bucket usage: {formatToken(dayAlreadyScheduled, activeDecimals)} /{" "}
+                        {formatToken(vault.dailyPayrollLimit, activeDecimals)} {tokenSymbol}
+                      </span>
+                    )}
                   </div>
-                  <textarea
-                    id="csv-input"
-                    value={csv}
-                    onChange={(e) => {
-                      setCsv(e.target.value);
-                      setAiReview(null);
-                    }}
-                    placeholder={"wallet,amount\nvitalik.eth,500\n0x0000000000000000000000000000000000000001,300"}
-                  />
-                </div>
-              )}
 
-              <div className="card-footer">
-                <button type="button" className="btn-primary" disabled={working} onClick={() => void prepareRecipients()}>
-                  {working ? "Validating…" : "Validate & Prepare Recipients"}
-                </button>
-              </div>
+                  {inputMode === "builder" ? (
+                    <div className="builder">
+                      <div className="builder-head">
+                        <span>Wallet or ENS</span>
+                        <span>Amount ({tokenSymbol})</span>
+                        <span />
+                      </div>
+                      {rows.map((row) => (
+                        <div className="builder-row" key={row.id}>
+                          <input
+                            placeholder="0x… or name.eth"
+                            value={row.wallet}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, wallet: value } : r)));
+                              setAiReview(null);
+                            }}
+                          />
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            placeholder="250.00"
+                            value={row.amount}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, amount: value } : r)));
+                              setAiReview(null);
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="btn-icon"
+                            aria-label="Remove row"
+                            disabled={rows.length === 1}
+                            onClick={() => setRows((prev) => prev.filter((r) => r.id !== row.id))}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                      <div className="row-actions">
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          disabled={rows.length >= 64}
+                          onClick={() => setRows((prev) => [...prev, makeRow("", "")])}
+                        >
+                          + Add Recipient
+                        </button>
+                        <label className="btn-secondary file-btn">
+                          Upload .csv
+                          <input type="file" accept=".csv,text/csv" onChange={handleCsvFileUpload} hidden />
+                        </label>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="field">
+                      <div className="row-between">
+                        <label htmlFor="csv-input">Recipient CSV (wallet,amount)</label>
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="btn-chip"
+                            onClick={() =>
+                              setCsv(
+                                "wallet,amount\n0x0000000000000000000000000000000000000001,150\n0x0000000000000000000000000000000000000002,250",
+                              )
+                            }
+                          >
+                            Load sample
+                          </button>
+                          <label className="btn-chip file-btn">
+                            Upload .csv
+                            <input type="file" accept=".csv,text/csv" onChange={handleCsvFileUpload} hidden />
+                          </label>
+                        </div>
+                      </div>
+                      <textarea
+                        id="csv-input"
+                        value={csv}
+                        onChange={(e) => {
+                          setCsv(e.target.value);
+                          setAiReview(null);
+                        }}
+                        placeholder={"wallet,amount\nvitalik.eth,500\n0x0000000000000000000000000000000000000001,300"}
+                      />
+                    </div>
+                  )}
+
+                  <div className="card-footer">
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={working}
+                      onClick={() => void prepareRecipients()}
+                    >
+                      {working ? "Validating…" : "Validate & Prepare Recipients"}
+                    </button>
+                  </div>
+                </>
+              )}
             </section>
 
             <section className="card">
               <div className="card-head">
                 <div>
-                  <h2>2. Review & Schedule On-Chain</h2>
-                  <p className="muted">Verify allocations, optionally run AI review, then sign in your wallet.</p>
+                  <h2>Live Draft & On-Chain Sign</h2>
+                  <p className="muted">
+                    Payday: {payDay ? new Date(payDay).toLocaleString() : "Not set"}
+                  </p>
                 </div>
                 <strong className="total-pill">
                   {formatToken(reserve, activeDecimals)} {tokenSymbol}
@@ -1011,13 +1292,16 @@ export default function App() {
 
               {workers.length === 0 ? (
                 <div className="empty-box">
-                  No validated recipients yet. Add workers on the left and click <strong>Validate & Prepare</strong>.
+                  Ask the <strong>AI Payroll Copilot</strong> to draft a payroll in plain English, or add workers manually.
                 </div>
               ) : (
                 <div className="worker-list">
                   {workers.map((w, i) => (
                     <div className="worker-item" key={`${w.wallet}-${i}`}>
-                      <code>{w.wallet}</code>
+                      <div>
+                        {w.label && <strong className="worker-label">{w.label}</strong>}
+                        <code>{w.wallet}</code>
+                      </div>
                       <strong>
                         {formatToken(BigInt(w.amount), activeDecimals)} {tokenSymbol}
                       </strong>
