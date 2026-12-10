@@ -937,38 +937,40 @@ export default function App() {
           </div>
         )}
 
-        <section className="kpi-grid">
-          <article className="kpi-card">
-            <span className="kpi-label">Scheduled Payrolls</span>
-            <strong className="kpi-value">{vault ? vault.payrollCount : "—"}</strong>
-            <span className="kpi-sub">
-              {metrics.dueCount > 0 ? `${metrics.dueCount} due for dispatch` : "All caught up"}
-            </span>
-          </article>
-          <article className="kpi-card">
-            <span className="kpi-label">Awaiting Reserve</span>
-            <strong className="kpi-value">
-              {formatToken(metrics.awaitingReserve, activeDecimals)} <small>{tokenSymbol}</small>
-            </strong>
-            <span className="kpi-sub">Locked in vault until payday</span>
-          </article>
-          <article className="kpi-card">
-            <span className="kpi-label">Completed Volume</span>
-            <strong className="kpi-value">
-              {formatToken(metrics.completedVolume, activeDecimals)} <small>{tokenSymbol}</small>
-            </strong>
-            <span className="kpi-sub">Settled directly to workers</span>
-          </article>
-          <article className="kpi-card">
-            <span className="kpi-label">Vault Caps</span>
-            <strong className="kpi-value">
-              {vault ? formatToken(vault.maxPayrollReserve, activeDecimals) : "—"} <small>/ batch</small>
-            </strong>
-            <span className="kpi-sub">
-              {vault ? `${formatToken(vault.dailyPayrollLimit, activeDecimals)} ${tokenSymbol} daily cap` : "Loading…"}
-            </span>
-          </article>
-        </section>
+        {activeTab !== "copilot" && (
+          <section className="kpi-grid">
+            <article className="kpi-card">
+              <span className="kpi-label">Scheduled Payrolls</span>
+              <strong className="kpi-value">{vault ? vault.payrollCount : "—"}</strong>
+              <span className="kpi-sub">
+                {metrics.dueCount > 0 ? `${metrics.dueCount} due for dispatch` : "All caught up"}
+              </span>
+            </article>
+            <article className="kpi-card">
+              <span className="kpi-label">Awaiting Reserve</span>
+              <strong className="kpi-value">
+                {formatToken(metrics.awaitingReserve, activeDecimals)} <small>{tokenSymbol}</small>
+              </strong>
+              <span className="kpi-sub">Locked in vault until payday</span>
+            </article>
+            <article className="kpi-card">
+              <span className="kpi-label">Completed Volume</span>
+              <strong className="kpi-value">
+                {formatToken(metrics.completedVolume, activeDecimals)} <small>{tokenSymbol}</small>
+              </strong>
+              <span className="kpi-sub">Settled directly to workers</span>
+            </article>
+            <article className="kpi-card">
+              <span className="kpi-label">Vault Caps</span>
+              <strong className="kpi-value">
+                {vault ? formatToken(vault.maxPayrollReserve, activeDecimals) : "—"} <small>/ batch</small>
+              </strong>
+              <span className="kpi-sub">
+                {vault ? `${formatToken(vault.dailyPayrollLimit, activeDecimals)} ${tokenSymbol} daily cap` : "Loading…"}
+              </span>
+            </article>
+          </section>
+        )}
 
         <nav className="tabs" aria-label="Earnline sections">
           <button
@@ -1008,288 +1010,339 @@ export default function App() {
           </button>
         </nav>
 
-        {(activeTab === "copilot" || activeTab === "schedule") && (
-          <div className="two-col">
-            {activeTab === "copilot" ? (
-              <section className="card copilot-card">
-                <div className="card-head">
-                  <div>
-                    <div className="copilot-title-row">
-                      <h2>✦ AI Payroll Copilot</h2>
-                      <span className="pill pill-ok">Plain English → On-Chain Draft</span>
-                    </div>
-                    <p className="muted">
-                      Draft or edit payrolls naturally in chat. Your wallet always reviews and signs before anything goes on-chain.
-                    </p>
+        {activeTab === "copilot" && (
+          <section className="card copilot-card copilot-page">
+            <div className="card-head">
+              <div>
+                <div className="copilot-title-row">
+                  <h2>✦ AI Payroll Copilot</h2>
+                  <span className="pill pill-ok">Plain English → On-Chain Payroll</span>
+                </div>
+                <p className="muted">
+                  Describe who to pay, amounts, bonuses, or rescheduling in plain English. Your wallet always signs before anything goes on-chain.
+                </p>
+              </div>
+              <div className="row-actions">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    setChatMessages([
+                      {
+                        id: "welcome",
+                        role: "assistant",
+                        content:
+                          "Tell me who to pay, how much in tUSD8, and when payday should be. You can also ask me to edit the draft in plain English (e.g. bonuses, splits, or rescheduling). I'll prepare everything — your wallet always signs.",
+                      },
+                    ]);
+                  }}
+                >
+                  New Chat
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setActiveTab("schedule")}
+                >
+                  Manual Editor →
+                </button>
+              </div>
+            </div>
+
+            <div className="chat-trust">
+              <span>AI drafts & edits</span>
+              <span>→</span>
+              <span>Employer signs in wallet</span>
+              <span>→</span>
+              <span>Agent dispatches on payday</span>
+            </div>
+
+            <div className="chat-thread chat-thread-full" aria-live="polite">
+              {chatMessages.map((msg) => (
+                <div key={msg.id} className={`chat-bubble chat-${msg.role}`}>
+                  <div className="chat-bubble-head">
+                    <strong>{msg.role === "user" ? "You" : "Earnline Copilot"}</strong>
+                    {msg.model && <span className="chat-model">{msg.model}</span>}
                   </div>
+                  <p>{msg.content}</p>
+                  {msg.changesSummary && msg.changesSummary.length > 0 && (
+                    <div className="chat-chips">
+                      {msg.changesSummary.map((item, idx) => (
+                        <span key={idx} className="change-chip">
+                          ✓ {item}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {msg.warnings && msg.warnings.length > 0 && (
+                    <div className="chat-warnings">
+                      {msg.warnings.map((w, idx) => (
+                        <div key={idx}>! {w}</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+              {chatSending && (
+                <div className="chat-bubble chat-assistant">
+                  <strong>Earnline Copilot</strong>
+                  <p className="muted">Drafting payroll & validating addresses…</p>
+                </div>
+              )}
+            </div>
+
+            {workers.length > 0 && (
+              <div className="copilot-draft-bar">
+                <div className="copilot-draft-info">
+                  <strong>
+                    Active Draft: {workers.length} worker(s) · {formatToken(reserve, activeDecimals)} {tokenSymbol}
+                  </strong>
+                  <span className="muted">
+                    Payday: {payDay ? new Date(payDay).toLocaleString() : "Not set"}
+                    {preflight.issues.length > 0 ? ` · ${preflight.issues[0]}` : " · Ready for wallet approval"}
+                  </span>
+                </div>
+                <div className="row-actions">
                   <button
                     type="button"
                     className="btn-secondary"
                     onClick={() => setActiveTab("schedule")}
                   >
-                    Open Manual Editor →
+                    Inspect Draft
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={!account || preflight.issues.length > 0 || working}
+                    onClick={() => void schedulePayroll()}
+                  >
+                    {!account
+                      ? "Connect Wallet to Sign"
+                      : working
+                        ? "Signing…"
+                        : `Approve & Schedule (${formatToken(reserve, activeDecimals)} ${tokenSymbol})`}
                   </button>
                 </div>
+              </div>
+            )}
 
-                <div className="chat-shell">
-                  <div className="chat-trust">
-                    <span>AI drafts & edits</span>
-                    <span>→</span>
-                    <span>Employer signs in wallet</span>
-                    <span>→</span>
-                    <span>Agent dispatches on payday</span>
-                  </div>
+            <div className="prompt-starters">
+              {[
+                "Pay 0x0000000000000000000000000000000000000001 500 tUSD8 and 0x0000000000000000000000000000000000000002 750 tUSD8 in 15 minutes",
+                "Give everyone a 10% bonus and move payday to tomorrow at 9am UTC",
+                "Split 2000 tUSD8 equally across 0x0000000000000000000000000000000000000001 and 0x0000000000000000000000000000000000000002 in 1 hour",
+              ].map((starter, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  className="starter-chip"
+                  disabled={!aiConfigured || chatSending}
+                  onClick={() => void sendChatPrompt(starter)}
+                >
+                  {idx === 0
+                    ? "Try: Pay 2 workers (500 & 750 tUSD8) in 15m"
+                    : idx === 1
+                      ? "Edit: +10% bonus & move to tomorrow 9am"
+                      : "Try: Split 2,000 tUSD8 equally in 1h"}
+                </button>
+              ))}
+            </div>
 
-                  <div className="chat-thread" aria-live="polite">
-                    {chatMessages.map((msg) => (
-                      <div key={msg.id} className={`chat-bubble chat-${msg.role}`}>
-                        <div className="chat-bubble-head">
-                          <strong>{msg.role === "user" ? "You" : "Earnline Copilot"}</strong>
-                          {msg.model && <span className="chat-model">{msg.model}</span>}
-                        </div>
-                        <p>{msg.content}</p>
-                        {msg.changesSummary && msg.changesSummary.length > 0 && (
-                          <div className="chat-chips">
-                            {msg.changesSummary.map((item, idx) => (
-                              <span key={idx} className="change-chip">
-                                ✓ {item}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        {msg.warnings && msg.warnings.length > 0 && (
-                          <div className="chat-warnings">
-                            {msg.warnings.map((w, idx) => (
-                              <div key={idx}>! {w}</div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                    {chatSending && (
-                      <div className="chat-bubble chat-assistant">
-                        <strong>Earnline Copilot</strong>
-                        <p className="muted">Drafting payroll & validating addresses…</p>
-                      </div>
-                    )}
-                  </div>
+            <form
+              className="chat-composer"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void sendChatPrompt();
+              }}
+            >
+              <input
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                placeholder={
+                  aiConfigured
+                    ? 'e.g. "Pay vitalik.eth 500 and 0x... 800 next Friday at 5pm"'
+                    : "Configure AI_API_KEY to chat with Copilot"
+                }
+                disabled={!aiConfigured || chatSending}
+              />
+              <button
+                type="submit"
+                className="btn-primary"
+                disabled={!aiConfigured || chatSending || !chatInput.trim()}
+              >
+                {chatSending ? "Drafting…" : "Send"}
+              </button>
+            </form>
+          </section>
+        )}
 
-                  <div className="prompt-starters">
+        {activeTab === "schedule" && (
+          <div className="two-col">
+            <section className="card">
+              <div className="card-head">
+                <div>
+                  <h2>Configure Payday & Recipients</h2>
+                  <p className="muted">Enter workers manually or import a CSV with ENS or 0x addresses.</p>
+                </div>
+                <div className="segmented">
+                  <button
+                    type="button"
+                    className={inputMode === "builder" ? "seg seg-active" : "seg"}
+                    onClick={() => setInputMode("builder")}
+                  >
+                    Row Builder
+                  </button>
+                  <button
+                    type="button"
+                    className={inputMode === "csv" ? "seg seg-active" : "seg"}
+                    onClick={() => setInputMode("csv")}
+                  >
+                    CSV Import
+                  </button>
+                </div>
+              </div>
+
+              <div className="field">
+                <label htmlFor="payday-input">Payday (local time)</label>
+                <div className="payday-row">
+                  <input
+                    id="payday-input"
+                    type="datetime-local"
+                    value={payDay}
+                    onChange={(e) => {
+                      setPayDay(e.target.value);
+                      setAiReview(null);
+                    }}
+                  />
+                  <div className="presets">
                     {[
-                      "Pay 0x0000000000000000000000000000000000000001 500 tUSD8 and 0x0000000000000000000000000000000000000002 750 tUSD8 in 15 minutes",
-                      "Give everyone a 10% bonus and move payday to tomorrow at 9am UTC",
-                      "Split 2000 tUSD8 equally across 0x0000000000000000000000000000000000000001 and 0x0000000000000000000000000000000000000002 in 1 hour",
-                    ].map((starter, idx) => (
+                      { label: "+5m", ms: 5 * 60_000 },
+                      { label: "+1h", ms: 3_600_000 },
+                      { label: "+1d", ms: 86_400_000 },
+                      { label: "+7d", ms: 7 * 86_400_000 },
+                    ].map((preset) => (
                       <button
-                        key={idx}
+                        key={preset.label}
                         type="button"
-                        className="starter-chip"
-                        disabled={!aiConfigured || chatSending}
-                        onClick={() => void sendChatPrompt(starter)}
+                        className="btn-chip"
+                        onClick={() => {
+                          setPayDay(toDatetimeLocalValue(new Date(Date.now() + preset.ms)));
+                          setAiReview(null);
+                        }}
                       >
-                        {idx === 0
-                          ? "Try: Pay 2 workers (500 & 750 tUSD8) in 15m"
-                          : idx === 1
-                            ? "Edit: +10% bonus & move to tomorrow 9am"
-                            : "Try: Split 2,000 tUSD8 equally in 1h"}
+                        {preset.label}
                       </button>
                     ))}
                   </div>
-
-                  <form
-                    className="chat-composer"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void sendChatPrompt();
-                    }}
-                  >
-                    <input
-                      value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
-                      placeholder={
-                        aiConfigured
-                          ? 'e.g. "Pay vitalik.eth 500 and 0x... 800 next Friday at 5pm"'
-                          : "Configure AI_API_KEY to chat with Copilot"
-                      }
-                      disabled={!aiConfigured || chatSending}
-                    />
-                    <button
-                      type="submit"
-                      className="btn-primary"
-                      disabled={!aiConfigured || chatSending || !chatInput.trim()}
-                    >
-                      {chatSending ? "Drafting…" : "Send"}
-                    </button>
-                  </form>
                 </div>
-              </section>
-            ) : (
-              <section className="card">
-                <div className="card-head">
-                  <div>
-                    <h2>Configure Payday & Recipients</h2>
-                    <p className="muted">Enter workers manually or import a CSV with ENS or 0x addresses.</p>
+                {vault && (
+                  <span className="hint">
+                    Day bucket usage: {formatToken(dayAlreadyScheduled, activeDecimals)} /{" "}
+                    {formatToken(vault.dailyPayrollLimit, activeDecimals)} {tokenSymbol}
+                  </span>
+                )}
+              </div>
+
+              {inputMode === "builder" ? (
+                <div className="builder">
+                  <div className="builder-head">
+                    <span>Wallet or ENS</span>
+                    <span>Amount ({tokenSymbol})</span>
+                    <span />
                   </div>
-                  <div className="segmented">
+                  {rows.map((row) => (
+                    <div className="builder-row" key={row.id}>
+                      <input
+                        placeholder="0x… or name.eth"
+                        value={row.wallet}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, wallet: value } : r)));
+                          setAiReview(null);
+                        }}
+                      />
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        placeholder="250.00"
+                        value={row.amount}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, amount: value } : r)));
+                          setAiReview(null);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        aria-label="Remove row"
+                        disabled={rows.length === 1}
+                        onClick={() => setRows((prev) => prev.filter((r) => r.id !== row.id))}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                  <div className="row-actions">
                     <button
                       type="button"
-                      className={inputMode === "builder" ? "seg seg-active" : "seg"}
-                      onClick={() => setInputMode("builder")}
+                      className="btn-secondary"
+                      disabled={rows.length >= 64}
+                      onClick={() => setRows((prev) => [...prev, makeRow("", "")])}
                     >
-                      Row Builder
+                      + Add Recipient
                     </button>
-                    <button
-                      type="button"
-                      className={inputMode === "csv" ? "seg seg-active" : "seg"}
-                      onClick={() => setInputMode("csv")}
-                    >
-                      CSV Import
-                    </button>
+                    <label className="btn-secondary file-btn">
+                      Upload .csv
+                      <input type="file" accept=".csv,text/csv" onChange={handleCsvFileUpload} hidden />
+                    </label>
                   </div>
                 </div>
-
+              ) : (
                 <div className="field">
-                  <label htmlFor="payday-input">Payday (local time)</label>
-                  <div className="payday-row">
-                    <input
-                      id="payday-input"
-                      type="datetime-local"
-                      value={payDay}
-                      onChange={(e) => {
-                        setPayDay(e.target.value);
-                        setAiReview(null);
-                      }}
-                    />
-                    <div className="presets">
-                      {[
-                        { label: "+5m", ms: 5 * 60_000 },
-                        { label: "+1h", ms: 3_600_000 },
-                        { label: "+1d", ms: 86_400_000 },
-                        { label: "+7d", ms: 7 * 86_400_000 },
-                      ].map((preset) => (
-                        <button
-                          key={preset.label}
-                          type="button"
-                          className="btn-chip"
-                          onClick={() => {
-                            setPayDay(toDatetimeLocalValue(new Date(Date.now() + preset.ms)));
-                            setAiReview(null);
-                          }}
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  {vault && (
-                    <span className="hint">
-                      Day bucket usage: {formatToken(dayAlreadyScheduled, activeDecimals)} /{" "}
-                      {formatToken(vault.dailyPayrollLimit, activeDecimals)} {tokenSymbol}
-                    </span>
-                  )}
-                </div>
-
-                {inputMode === "builder" ? (
-                  <div className="builder">
-                    <div className="builder-head">
-                      <span>Wallet or ENS</span>
-                      <span>Amount ({tokenSymbol})</span>
-                      <span />
-                    </div>
-                    {rows.map((row) => (
-                      <div className="builder-row" key={row.id}>
-                        <input
-                          placeholder="0x… or name.eth"
-                          value={row.wallet}
-                          onChange={(e) => {
-                            const value = e.target.value;
-                            setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, wallet: value } : r)));
-                            setAiReview(null);
-                          }}
-                        />
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          placeholder="250.00"
-                          value={row.amount}
-                          onChange={(e) => {
-                            const value = e.target.value;
-                            setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, amount: value } : r)));
-                            setAiReview(null);
-                          }}
-                        />
-                        <button
-                          type="button"
-                          className="btn-icon"
-                          aria-label="Remove row"
-                          disabled={rows.length === 1}
-                          onClick={() => setRows((prev) => prev.filter((r) => r.id !== row.id))}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
+                  <div className="row-between">
+                    <label htmlFor="csv-input">Recipient CSV (wallet,amount)</label>
                     <div className="row-actions">
                       <button
                         type="button"
-                        className="btn-secondary"
-                        disabled={rows.length >= 64}
-                        onClick={() => setRows((prev) => [...prev, makeRow("", "")])}
+                        className="btn-chip"
+                        onClick={() =>
+                          setCsv(
+                            "wallet,amount\n0x0000000000000000000000000000000000000001,150\n0x0000000000000000000000000000000000000002,250",
+                          )
+                        }
                       >
-                        + Add Recipient
+                        Load sample
                       </button>
-                      <label className="btn-secondary file-btn">
+                      <label className="btn-chip file-btn">
                         Upload .csv
                         <input type="file" accept=".csv,text/csv" onChange={handleCsvFileUpload} hidden />
                       </label>
                     </div>
                   </div>
-                ) : (
-                  <div className="field">
-                    <div className="row-between">
-                      <label htmlFor="csv-input">Recipient CSV (wallet,amount)</label>
-                      <div className="row-actions">
-                        <button
-                          type="button"
-                          className="btn-chip"
-                          onClick={() =>
-                            setCsv(
-                              "wallet,amount\n0x0000000000000000000000000000000000000001,150\n0x0000000000000000000000000000000000000002,250",
-                            )
-                          }
-                        >
-                          Load sample
-                        </button>
-                        <label className="btn-chip file-btn">
-                          Upload .csv
-                          <input type="file" accept=".csv,text/csv" onChange={handleCsvFileUpload} hidden />
-                        </label>
-                      </div>
-                    </div>
-                    <textarea
-                      id="csv-input"
-                      value={csv}
-                      onChange={(e) => {
-                        setCsv(e.target.value);
-                        setAiReview(null);
-                      }}
-                      placeholder={"wallet,amount\nvitalik.eth,500\n0x0000000000000000000000000000000000000001,300"}
-                    />
-                  </div>
-                )}
-
-                <div className="card-footer">
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    disabled={working}
-                    onClick={() => void prepareRecipients()}
-                  >
-                    {working ? "Validating…" : "Validate & Prepare Recipients"}
-                  </button>
+                  <textarea
+                    id="csv-input"
+                    value={csv}
+                    onChange={(e) => {
+                      setCsv(e.target.value);
+                      setAiReview(null);
+                    }}
+                    placeholder={"wallet,amount\nvitalik.eth,500\n0x0000000000000000000000000000000000000001,300"}
+                  />
                 </div>
-              </section>
-            )}
+              )}
+
+              <div className="card-footer">
+                <button
+                  type="button"
+                  className="btn-primary"
+                  disabled={working}
+                  onClick={() => void prepareRecipients()}
+                >
+                  {working ? "Validating…" : "Validate & Prepare Recipients"}
+                </button>
+              </div>
+            </section>
 
             <section className="card">
               <div className="card-head">
