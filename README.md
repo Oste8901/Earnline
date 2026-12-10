@@ -1,93 +1,146 @@
 # Earnline
 
-Earnline is a scheduled, on-chain payroll vault. An employer funds a reserve, names the workers and their allocations, and sets a payday. A designated dispatcher releases the payroll when the date arrives, while the employer can withdraw an awaiting payroll before that date.
+**Earnline** is an AI-native, non-custodial on-chain payroll platform deployed on **QDay Aevum Testnet**. Employers can draft and edit payrolls in plain English using the **AI Payroll Copilot**, resolve ENS names automatically, review allocations, and lock funds into an audited-pattern on-chain vault. A dedicated dispatcher agent automatically releases funds on payday, while employers retain full wallet custody and can cancel/withdraw awaiting batches before payday.
 
-The current milestone is intentionally chain-local and does not depend on a specific DeFi protocol. Deploy it with a yield adapter implementing `IHarvestAdapter`, or omit the adapter to hold the reserve directly. No production yield adapter is included yet.
+- **Live App (Vercel):** https://earnline-payroll.vercel.app
+- **Network:** QDay Aevum Testnet (Chain ID `44005`)
+- **Deployed `EarnlineVault`:** [`0xa57b4E62b857dAEc2c177AA87C75Bf2Cc008BA33`](https://explorer-test.qday.info/address/0xa57b4E62b857dAEc2c177AA87C75Bf2Cc008BA33)
+- **Payroll Asset (`tUSD8`, 6 decimals):** [`0x456569838f1d43009A91ebA4263147Afd7233483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483)
 
-## What is implemented
+---
 
-- Fund a payroll by transferring exactly the sum of its worker allocations.
-- Keep the employer, payday, workers, reserve, and lifecycle stage on-chain.
-- Let only the configured dispatcher deliver an eligible payroll.
-- Return recovered surplus above the reserve to the employer.
-- Divide any adapter shortfall proportionally across workers.
-- Let the employer withdraw an awaiting payroll before payday.
-- Let the controller replace the dispatcher or transfer control.
-- Enforce owner-configured per-payroll and per-payday reserve caps.
-- Deploy a direct-settlement tUSD8 vault on QDay Aevum Testnet.
-- Create QDay payrolls from the frontend and connect a QDay-compatible wallet.
-- Dispatch due payrolls with a QDay agent and expose confirmed transaction evidence.
-- Request an AI-assisted payroll review before the employer signs the QDay transaction.
+## Core Product Features
 
-Each batch is independent. A failed token transfer or strategy call reverts the entire release, leaving the batch open to retry. Settled and reclaimed batches remain queryable and cannot be processed again.
+### 1. AI Payroll Copilot (`✦ AI Copilot` Page)
+- Dedicated ChatGPT-style conversational interface to **draft and edit payrolls in plain English** (e.g., *"Pay vitalik.eth 500 tUSD8 and nick.eth 750 tUSD8 tomorrow at 9am"* or *"Give everyone a 10% bonus"*).
+- Multi-turn editing in place, automatic Ethereum mainnet **ENS resolution**, deterministic validation against vault limits, and one-click wallet signing from the inline draft bar.
+- **Non-custodial by design:** The AI has zero access to private keys and can never sign or submit transactions (`canSignTransactions: false`). Every transaction requires explicit employer wallet approval.
 
-## QDay scope and future integrations
+### 2. Full 5-Page Payroll Workspace
+- **`✦ AI Copilot`:** Conversational payroll drafting with realistic ENS prompt starters and inline signing bar.
+- **`Schedule Payroll`:** Interactive Row Builder + `.csv` file upload/paste, payday presets (`+5m`, `+1h`, `+1d`, `+7d`), live daily cap usage (`scheduledForDay`), pre-flight balance & limit checks, smart `approve()` skipping when allowance is sufficient, and optional privacy-preserving **AI Advisory Review** (checks aggregate totals only—never sends worker names or addresses).
+- **`Payrolls`:** Live on-chain explorer reading all batches from `EarnlineVault` with status filters (`All`, `Awaiting`, `Due Now`, `Completed`, `Cancelled`), live countdowns, expandable worker allocations, employer **Withdraw & Cancel** (`withdrawPayroll`), and dispatcher **Deliver Now** (`deliverPayroll`).
+- **`Agent & Evidence`:** Live dispatcher status and confirmed on-chain execution history linked to QDay Explorer.
+- **`Vault Admin`:** On-chain governance for the vault controller—update per-payroll and daily reserve caps (`setPayrollLimits`), rotate the dispatcher (`replaceDispatcher`), and initiate/accept 2-step ownership transfer (`Ownable2Step`).
 
-The judged QDay MVP uses QDay Aevum Testnet tUSD8 for direct payroll settlement. The Uniswap V4 and cross-chain Gateway contracts are separate prototypes and are deliberately excluded from QDay deployment. The payroll agent includes an optional AI review step; it is advisory only and cannot sign or submit transactions. ENS and CSV support are available in the agent; passkey wallets, streaming vesting, and production-grade hosted agent-key custody remain future work.
+### 3. On-Chain Vault & Autonomous Dispatcher
+- Exact-transfer ERC-20 reserve accounting using OpenZeppelin `Ownable2Step`, `ReentrancyGuard`, and `SafeERC20`.
+- Enforces owner-configured per-payroll and per-day reserve caps (`maxPayrollReserve`, `dailyPayrollLimit`).
+- Returns any adapter surplus above the reserve to the employer and divides any shortfall proportionally across workers.
+- Autonomous dispatcher agent scans due batches, verifies its signer matches `vault.dispatcher()`, executes `deliverPayroll(payrollId)`, and exposes verifiable transaction evidence via `/api/evidence`.
 
-## Contract interface
+---
 
-`src/EarnlineVault.sol` contains the vault and the `IHarvestAdapter` integration boundary.
+## Repository Structure
 
-Ownership uses OpenZeppelin `Ownable2Step`, dispatcher changes are controller-only, and reentrancy plus ERC-20 transfers use OpenZeppelin `ReentrancyGuard` and `SafeERC20`.
+```text
+├── src/
+│   ├── EarnlineVault.sol          # Core scheduled payroll vault + IHarvestAdapter boundary
+│   ├── StablePoolHarvester.sol    # Local Uniswap V4 USDC/USDT yield adapter prototype
+│   ├── CrosslinkBridgeRelay.sol   # Source-chain Gateway bridge relay prototype
+│   └── CrosslinkPayoutDock.sol    # Destination-chain signature-verified payout prototype
+├── script/
+│   └── DeployEarnline.s.sol       # QDay Aevum Testnet (44005) deployment script
+├── test/                          # Foundry test suites (13 tests)
+├── agent/                         # Standalone Express + Cron dispatcher & AI service
+└── frontend/                      # React + Vite + Viem app & Vercel serverless API routes (/api/*)
+```
 
-`src/StablePoolHarvester.sol` is a locally tested Uniswap V4 prototype for a USDC/USDT pool. It is not deployed or configured for QDay; QDay's current payroll deployment uses no yield adapter.
+> **Prototype Note:** `StablePoolHarvester.sol`, `CrosslinkBridgeRelay.sol`, and `CrosslinkPayoutDock.sol` are locally tested Foundry prototypes and are intentionally excluded from the QDay direct-settlement deployment (`harvestAdapter = address(0)`).
 
-`src/CrosslinkPayoutDock.sol` is the destination-chain payout milestone. It verifies a dispatcher signature over the payroll state, prevents replay, invokes the configured Gateway minter, and distributes the minted USDC to workers.
+---
 
-`src/CrosslinkBridgeRelay.sol` records and starts source-chain Gateway funding for a payroll. It is dispatcher-only and prevents the same payroll from starting bridge funding twice.
+## Contract Interface (`EarnlineVault.sol`)
 
-The `agent/` workspace now includes human-readable CSV recipient parsing and ENS/address resolution utilities for preparing payroll worker lists.
+- `schedulePayroll(uint64 payDay, Worker[] calldata workers)` — Transfers the exact sum of worker allocations into the vault and schedules the batch (1–64 workers, nonzero addresses other than the vault, combined max `2^128 - 1` base units).
+- `deliverPayroll(uint256 payrollId)` — Callable only by `dispatcher` once `block.timestamp >= payDay`.
+- `withdrawPayroll(uint256 payrollId)` — Lets the batch's `employer` cancel and recover funds before payday.
+- `workerCount(uint256 payrollId)` / `workerAt(uint256 payrollId, uint256 index)` — Read stored worker allocations.
+- `setPayrollLimits(uint128 maxPayrollReserve_, uint128 dailyPayrollLimit_)` — Owner-only cap configuration.
+- `replaceDispatcher(address newDispatcher)` — Owner-only dispatcher rotation.
+- `reassignControl(address newController)` / `acceptOwnership()` — Two-step ownership transfer.
 
-The agent also includes a payday scheduler that scans awaiting payrolls and dispatches only records whose payday has arrived. An optional OpenAI-compatible payroll reviewer checks aggregate allocation data and provides suggestions before the employer approves the transaction in their wallet. The AI provider does not receive worker names or wallet addresses, and it has no transaction-signing tools or access to the dispatcher key. The scheduled QDay dispatcher remains deterministic; the AI does not choose or trigger on-chain payments.
+---
 
-The local Foundry harness verifies direct harvester recovery and a complete Earnline payroll scheduled through the V4 adapter. See `test/StablePoolHarvester.t.sol`. Separate vault tests cover QDay-style payroll caps.
+## Build & Test
 
-- `schedulePayroll(payDay, workers)` funds a payroll. The caller must first approve the vault to spend the token.
-- `deliverPayroll(payrollId)` is callable only by the configured dispatcher once payday arrives.
-- `withdrawPayroll(payrollId)` lets the employer recover an awaiting payroll before payday.
-- `workerAt(payrollId, index)` and `workerCount(payrollId)` expose the stored allocation list.
-
-Workers must be nonzero addresses other than the vault, and each allocation must be positive. A payroll supports at most 64 workers, with a combined maximum of `2^128 - 1` token base units. The token must have standard, exact-transfer ERC-20 behavior; fee-on-transfer and rebasing tokens are not supported. Amounts use the token's smallest unit.
-
-When a harvest adapter is configured, it must implement `parkFunds(amount)` and `freeFunds(receipt, receiver)`. The vault approves only the amount being parked and clears that allowance afterward. The adapter is trusted code: review and test it separately before using real funds. Without an adapter, the vault holds the reserve directly.
-
-## Build and test
-
-Requires Foundry:
-
+### Smart Contracts (Foundry)
 ```sh
 forge build
 forge test
 forge fmt --check
 ```
 
-Tests for payroll scheduling, delivery, withdrawal, yield return, loss sharing, and role changes are in `test/EarnlineVault.t.sol`.
+### Agent (Node.js + TypeScript)
+```sh
+cd agent
+npm install
+npm test
+npx tsc --noEmit
+```
 
-## QDay Aevum testnet
+### Frontend (React + Vite)
+```sh
+cd frontend
+npm install
+npm run build
+```
 
-The QDay MVP uses QDay Aevum Testnet (chain ID `44005`) and tUSD8 as the payroll asset. The official testnet token contract is `0x456569838f1d43009A91ebA4263147Afd7233483` and reports **6 decimals** on-chain despite its tUSD8 name. This is corroborated by the [QDay testnet explorer token record](https://explorer-test.qday.info/api/v2/tokens/0x456569838f1d43009A91ebA4263147Afd7233483) and the [Aevum starter-kit token configuration](https://github.com/qday-io/aevum-starter-kit/blob/e87bcff10fbaffcc920df658b2fdf79b4586b277/packages/aevum/src/contracts.ts). It deploys the direct vault only; the V4 harvester and cross-chain prototypes are not part of this testnet deployment.
+---
 
-The dispatcher is the agent's on-chain signer. The vault allows only this address to call `deliverPayroll`, so the agent cannot deliver payrolls early or redirect their listed allocations. The dispatcher account still needs testnet QDAY for transaction gas; it does not need a tUSD8 balance or token approval.
+## Running Locally
 
-Create a fresh, dedicated account using a wallet or key-management tool you trust. Keep its private key private, record its public address, and fund that address with testnet QDAY for gas. Do not use the deployer or an employee's account, and do not paste or commit the private key. Set the public address as `DISPATCHER_ADDRESS` before deployment. After deployment, put the matching private key in `agent/.env` as `QDAY_DISPATCHER_PRIVATE_KEY`; the agent derives its address from that key and refuses to dispatch if it does not match the vault's dispatcher.
+1. **Configure environment files** (copy `.env.example` in root, `agent/`, and `frontend/` to `.env` — never commit populated `.env` files).
+2. **Start the agent** (port `3001`):
+   ```sh
+   cd agent
+   npm run dev
+   ```
+3. **Start the frontend** (port `5173`, proxies `/api/*` to `http://localhost:3001`):
+   ```sh
+   cd frontend
+   npm run dev
+   ```
 
-Copy `.env.example` to `.env`. Set a funded deployer key, the dedicated dispatcher's public address, and base-unit payroll limits. The token address is prefilled with the official testnet address; verify it and its decimals before deployment. Then run:
+### AI Provider Configuration
+Both `agent/.env` and Vercel support any **OpenAI-compatible** `/chat/completions` endpoint (e.g., Groq, OpenAI, OpenRouter, Gemini OpenAI-compatible, or local Ollama):
+
+```env
+AI_API_KEY=<your-api-key>
+AI_BASE_URL=https://api.groq.com/openai/v1
+AI_MODEL=openai/gpt-oss-120b
+```
+
+---
+
+## Deploying Contracts to QDay Aevum Testnet
+
+QDay Aevum Testnet (chain ID `44005`) uses `tUSD8` (`0x456569838f1d43009A91ebA4263147Afd7233483`), which reports **6 decimals** on-chain. The deployment script verifies both chain ID (`44005`) and `decimals() == 6` before deploying.
 
 ```sh
 set -a
 . ./.env
 set +a
-cast chain-id --rpc-url https://rpc-test.qday.info
-cast code "$QDAY_TUSD8_ADDRESS" --rpc-url https://rpc-test.qday.info
-cast call "$QDAY_TUSD8_ADDRESS" "decimals()(uint8)" --rpc-url https://rpc-test.qday.info
 ./deploy.sh
 ```
 
-The deployment script refuses to run on any chain other than QDay Aevum Testnet, deploys the direct-settlement vault, and applies its per-payroll and per-day reserve limits. Never commit a populated `.env` file.
+---
 
-After deployment, set `QDAY_VAULT_ADDRESS`, the same tUSD8 address, and the dispatcher's private key in `agent/.env`; set the vault and token addresses in `frontend/.env`. Set `QDAY_AGENT_ENABLED=true` to start automatic due-payroll scanning and dispatch. The agent checks its signer matches the on-chain dispatcher, enforces a configured maximum payroll amount, waits for transaction confirmation, and writes JSONL evidence with transaction hashes and block numbers. `/health` and `/evidence` expose the latest confirmed dispatch, which the frontend links to the explorer.
+## Full-Stack Vercel Deployment
 
-To enable AI payroll reviews, set `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL` in `agent/.env`. The default endpoint and model are OpenAI-compatible; a compatible local endpoint can be configured with `AI_BASE_URL`. The frontend requires explicit consent before sending the payday and aggregate allocation amounts for review. The provider receives worker count, total/smallest/largest allocation, duplicate-recipient count, and any deterministic limit findings—but not recipient addresses or names. Review output is untrusted advice: verify recipients and allocations yourself. The employer must still approve and sign the schedule transaction, and only the separate dispatcher can execute a due payroll. Keep provider keys and dispatcher keys private and never commit `.env` files.
+`frontend/` includes [vercel.json](frontend/vercel.json) and serverless Node.js API routes under `frontend/api/`:
+- `GET /api/health` — Agent health and chain status
+- `GET /api/evidence` — On-chain `PayrollDelivered` event logs from QDay (chunked within QDay RPC's 1,000-block limit)
+- `GET /api/ai/status` — AI provider readiness
+- `POST /api/ai/payroll-chat` — Natural-language AI Payroll Copilot drafting & editing
+- `POST /api/ai/payroll-review` — Privacy-preserving aggregate AI advisory review
+- `POST /api/recipients/csv` — CSV parsing + Ethereum mainnet ENS resolution
+- `GET /api/cron/dispatch` — Automated due-payroll dispatcher wired to Vercel Cron
 
-The initial setup notes contained a malformed tUSD8 address. Use the verified address above; the agent and frontend default to 6 decimals, and the deployment script rejects tokens reporting a different decimal count.
+Deploy from `frontend/`:
+```sh
+cd frontend
+vercel --prod
+```
+
+Required Vercel environment variables: `VITE_QDAY_RPC_URL`, `VITE_QDAY_EXPLORER_URL`, `VITE_QDAY_TUSD8_ADDRESS`, `VITE_QDAY_TUSD8_DECIMALS`, `VITE_QDAY_VAULT_ADDRESS`, `QDAY_RPC_URL`, `QDAY_VAULT_ADDRESS`, `QDAY_DISPATCHER_PRIVATE_KEY`, `QDAY_AGENT_ENABLED`, `QDAY_MAX_PAYROLL_AMOUNT`, `QDAY_TUSD8_DECIMALS`, `MAINNET_RPC_URL`, `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`.
