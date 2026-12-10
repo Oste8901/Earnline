@@ -67,7 +67,7 @@ export function parseRecipientsCsv(csv: string): RecipientInput[] {
 
 export async function resolveRecipientWallet(
   walletOrName: string,
-  rpcUrl = process.env.MAINNET_RPC_URL ?? "https://eth.llamarpc.com",
+  rpcUrl = process.env.MAINNET_RPC_URL ?? "https://ethereum-rpc.publicnode.com",
 ): Promise<`0x${string}`> {
   const value = walletOrName.trim();
   if (isAddress(value)) return getAddress(value);

@@ -83,7 +83,7 @@ export default async function handler(req: Req, res: Res) {
       "You CANNOT sign, approve, or submit blockchain transactions; the employer always reviews and signs in their wallet.",
       "Rules:",
       "- Always return ONLY valid JSON with keys: reply (string), payDayIso (ISO-8601 UTC string or null), workers (array of {wallet, amount, label?}), changesSummary (array of short strings), warnings (array of short strings).",
-      "- Keep existing workers/payDayIso from the current draft unless the user asks to change, add, adjust, or remove them.",
+      "- Keep existing workers/payDayIso from the current draft unless the user asks to change, add, adjust, or remove them. When editing existing workers (such as applying a bonus or percentage change), modify them in place — NEVER duplicate existing workers.",
       "- 'amount' must be a plain positive decimal string in human tUSD8 units (e.g. '500' or '1250.50', never commas or symbols).",
       "- 'wallet' must be a 0x address or .eth ENS name from the user/draft. Never invent fake private keys or random addresses; if a user only gives a person's name without an address/ENS, keep wallet as empty string '' and add a warning asking for their wallet or ENS.",
       "- Resolve relative times (like 'in 15 minutes', 'tomorrow at 9am', 'next Friday') using the current UTC time above and output an ISO-8601 UTC string in payDayIso.",
@@ -150,7 +150,7 @@ export default async function handler(req: Req, res: Res) {
 
     const ensClient = createPublicClient({
       chain: mainnet,
-      transport: http(process.env.MAINNET_RPC_URL || "https://eth.llamarpc.com"),
+      transport: http(process.env.MAINNET_RPC_URL || "https://ethereum-rpc.publicnode.com"),
     });
 
     const rawWorkers = Array.isArray(parsed.workers) ? parsed.workers.slice(0, MAX_WORKERS) : [];

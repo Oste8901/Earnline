@@ -69,7 +69,7 @@ export default async function handler(req: Req, res: Res) {
 
     const ensClient = createPublicClient({
       chain: mainnet,
-      transport: http(process.env.MAINNET_RPC_URL || "https://eth.llamarpc.com"),
+      transport: http(process.env.MAINNET_RPC_URL || "https://ethereum-rpc.publicnode.com"),
     });
 
     const recipients = await Promise.all(
