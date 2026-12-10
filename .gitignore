@@ -2,6 +2,9 @@
 cache/
 out/
 
+# Foundry dependencies (vendored via forge install / git clone)
+lib/
+
 # Ignores development broadcast logs
 !/broadcast
 /broadcast/*/31337/
@@ -20,4 +23,5 @@ docs/
 !**/.env.example
 **/node_modules/
 **/dist/
+**/*.tsbuildinfo
 **/qday-execution-evidence.jsonl

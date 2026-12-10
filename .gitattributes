@@ -1,0 +1,6 @@
+# Normalize line endings so Foundry tooling (forge fmt --check) behaves the
+# same on Windows as it does in CI on Linux.
+* text=auto eol=lf
+
+# Solidity sources are formatted by forge fmt; they must use LF endings.
+*.sol text eol=lf

@@ -60,8 +60,6 @@ contract EarnlineVault is Ownable2Step, ReentrancyGuard {
     error PayDayNotReached();
     error UnsupportedCash();
     error AdapterMismatch();
-    error CashCallFailed();
-    error GuardTriggered();
     error PayrollLimitExceeded();
 
     event PayrollScheduled(
@@ -70,7 +68,6 @@ contract EarnlineVault is Ownable2Step, ReentrancyGuard {
     event PayrollDelivered(uint256 indexed payrollId, uint256 recovered, uint256 delivered);
     event PayrollWithdrawn(uint256 indexed payrollId, uint256 returnedAmount);
     event DispatcherReplaced(address indexed previousDispatcher, address indexed currentDispatcher);
-    event ControllerChanged(address indexed previousController, address indexed currentController);
     event PayrollLimitsChanged(uint128 maxPayrollReserve, uint128 dailyPayrollLimit);
 
     modifier onlyDispatcher() {
@@ -241,10 +238,6 @@ contract EarnlineVault is Ownable2Step, ReentrancyGuard {
             senderBefore - cash.balanceOf(address(this)) != amount
                 || cash.balanceOf(recipient) - recipientBefore != amount
         ) revert UnsupportedCash();
-    }
-
-    function _safeTransfer(address to, uint256 amount) private {
-        cash.safeTransfer(to, amount);
     }
 
     function _pullCash(address from, address to, uint256 amount) private {

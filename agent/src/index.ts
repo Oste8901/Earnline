@@ -5,10 +5,32 @@ import { PayrollCron } from "./payroll-cron.js";
 import { createQdayDispatcher } from "./qday-dispatcher.js";
 import { AiReviewError, reviewPayrollWithAi } from "./ai-payroll-review.js";
 
+type ExecutionEvidence = {
+  network?: string;
+  chainId?: number;
+  payrollId: number;
+  reserve?: string;
+  transactionHash: string;
+  blockNumber: string;
+  confirmedAt?: string;
+};
+
 const app = express();
+const corsOrigin = process.env.CORS_ORIGIN?.trim() || "*";
+app.use((request, response, next) => {
+  response.setHeader("Access-Control-Allow-Origin", corsOrigin);
+  response.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+  response.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  if (request.method === "OPTIONS") {
+    response.status(204).end();
+    return;
+  }
+  next();
+});
 app.use(express.json({ limit: "1mb" }));
 let qdayAgentEnabled = false;
 let lastExecution: { payrollId: number; transactionHash: string; blockNumber: string } | null = null;
+const executionHistory: ExecutionEvidence[] = [];
 const aiReviewRequests = new Map<string, { count: number; resetAt: number }>();
 const aiReviewDailyBudget = { day: new Date().toISOString().slice(0, 10), count: 0 };
 
@@ -16,22 +38,24 @@ async function restoreLastExecution(): Promise<void> {
   const file = process.env.QDAY_EVIDENCE_FILE ?? "qday-execution-evidence.jsonl";
   try {
     const contents = await readFile(file, "utf8");
-    const lines = contents.trim().split("\n");
-    const lastLine = lines.at(-1);
-    if (!lastLine) return;
-    const evidence = JSON.parse(lastLine) as {
-      payrollId: number;
-      transactionHash: string;
-      blockNumber: string;
-    };
-    if (
-      Number.isSafeInteger(evidence.payrollId)
-      && /^0x[0-9a-fA-F]{64}$/.test(evidence.transactionHash)
-      && /^\d+$/.test(evidence.blockNumber)
-    ) {
-      lastExecution = evidence;
-    } else {
-      throw new Error("Persisted QDay execution evidence has an invalid shape");
+    const lines = contents.trim().split("\n").filter(Boolean);
+    if (lines.length === 0) return;
+    for (const line of lines) {
+      const evidence = JSON.parse(line) as ExecutionEvidence;
+      if (
+        Number.isSafeInteger(evidence.payrollId)
+        && /^0x[0-9a-fA-F]{64}$/.test(evidence.transactionHash)
+        && /^\d+$/.test(evidence.blockNumber)
+      ) {
+        executionHistory.push(evidence);
+        lastExecution = {
+          payrollId: evidence.payrollId,
+          transactionHash: evidence.transactionHash,
+          blockNumber: evidence.blockNumber,
+        };
+      } else {
+        throw new Error("Persisted QDay execution evidence has an invalid shape");
+      }
     }
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
@@ -55,7 +79,9 @@ app.get("/evidence", (_request, response) => {
   response.json({
     network: "QDay Aevum Testnet",
     chainId: 44_005,
+    qdayAgentEnabled,
     lastExecution,
+    executions: [...executionHistory].reverse(),
   });
 });
 
@@ -182,6 +208,7 @@ if (process.env.QDAY_AGENT_ENABLED === "true") {
         transactionHash: evidence.transactionHash,
         blockNumber: evidence.blockNumber,
       };
+      executionHistory.push(evidence);
       console.log("QDAY_PAYROLL_EXECUTION", JSON.stringify(evidence));
       void appendFile(
         process.env.QDAY_EVIDENCE_FILE ?? "qday-execution-evidence.jsonl",
